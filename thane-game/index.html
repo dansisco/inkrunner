@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ink Runner</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+      <div class="gate-panel">
+        <h1 id="gate-title">Ink Runner</h1>
+        <p>Enter password to play</p>
+        <form id="gate-form" autocomplete="off">
+          <input id="gate-input" type="password" placeholder="Password" required />
+          <button type="submit">Unlock</button>
+        </form>
+        <p id="gate-error" class="gate-error" aria-live="polite"></p>
+      </div>
+    </div>
+    <div id="game"></div>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
+    <script>
+      (function () {
+        const form = document.getElementById('gate-form');
+        const input = document.getElementById('gate-input');
+        const gate = document.getElementById('gate');
+        const error = document.getElementById('gate-error');
+        const expected = 'thaneiscool';
+
+        function launchGame() {
+          const script = document.createElement('script');
+          script.src = 'main.js';
+          document.body.appendChild(script);
+          gate.remove();
+        }
+
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          if (input.value === expected) {
+            launchGame();
+            return;
+          }
+
+          error.textContent = 'Wrong password';
+          input.value = '';
+          input.focus();
+        });
+
+        input.focus();
+      })();
+    </script>
+  </body>
+</html>
