@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ink Runner</title>
     <link rel="stylesheet" href="style.css" />
+    <script>
+      !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once register_for_session unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group identify setPersonProperties setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags resetGroups onFeatureFlags addFeatureFlagsHandler onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey getNextSurveyStep".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+      posthog.init('phc_tNWeITwi6fNQApgNhgn0jPhloR7HreazltBqDkhq3ux', {
+        api_host: 'https://us.i.posthog.com',
+        defaults: '2026-01-30'
+      })
+    </script>
   </head>
   <body>
     <div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gate-title">
@@ -27,12 +34,35 @@
         const gate = document.getElementById('gate');
         const error = document.getElementById('gate-error');
         const expected = 'thaneiscool';
+        const PASSWORD_PROTECTED_HOSTS = [
+          'inkrunner.world',
+          'ink-runner.netlify.app',
+        ];
+
+        function isPasswordRequiredForLocation(location) {
+          const hostname = location.hostname || '';
+          const protocol = location.protocol || '';
+          const search = new URLSearchParams(location.search || '');
+
+          if (search.get('nogate') === '1') return false;
+          if (!hostname || protocol === 'file:') return false;
+          if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') return false;
+          if (hostname.endsWith('.local')) return false;
+          if (hostname.includes('--') && hostname.endsWith('.netlify.app')) return false;
+
+          return protocol === 'https:' && PASSWORD_PROTECTED_HOSTS.includes(hostname);
+        }
 
         function launchGame() {
           const script = document.createElement('script');
           script.src = 'main.js';
           document.body.appendChild(script);
           gate.remove();
+        }
+
+        if (!isPasswordRequiredForLocation(window.location)) {
+          launchGame();
+          return;
         }
 
         form.addEventListener('submit', function (event) {

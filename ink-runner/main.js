@@ -26,7 +26,10 @@ const CRACKED_PLATFORM_BREAK_FRAME_ONE_AT = 0.2;
 const CRACKED_PLATFORM_BREAK_FRAME_TWO_AT = 0.55;
 const GROUND_ENEMY_STYLE = 'trex';
 const DARKNESS_ALPHA = 1;
+const DARK_LEVEL_MIN = 6;
 const SPOTLIGHT_SCALE = 1.21;
+const LIGHTROOT_AURA_SCALE = 1.7;
+const LEVEL_SEVEN_LIGHTROOTS = 5;
 const BOSS_MAX_HP = 5;
 const BOSS_PLAYER_ARMOR_MAX = 3;
 const BOSS_HIT_INVULN_MS = 260;
@@ -37,6 +40,11 @@ const BOSS_FIREBALL_SPEED_MAX = 450;
 const BOSS_FIREBALL_ANGLE_MIN = -155;
 const BOSS_FIREBALL_ANGLE_MAX = -122;
 const BOSS_SHOCKWAVE_SPEED = 430;
+const BACKGROUND_MUSIC_SRC_DEFAULT = "audio/Drift Away (Instrumental).mp4";
+const BACKGROUND_MUSIC_SRC_BOSS_AND_CAVE = 'audio/Demons in the Machines.mp4';
+const BACKGROUND_MUSIC_VOLUME = 0.45;
+const BOSS_MUSIC_START_SECONDS = 15;
+const BOSS_MUSIC_FADE_IN_MS = 1400;
 
 const config = {
   type: Phaser.AUTO,
@@ -45,6 +53,9 @@ const config = {
   height: 720,
   backgroundColor: '#000000',
   transparent: true,
+  audio: {
+    disableWebAudio: true,
+  },
   physics: {
     default: 'arcade',
     arcade: {
@@ -73,10 +84,12 @@ let keyDash;
 let keyPunch;
 let keyFirework;
 let keyNextLevel;
+let keyPrevLevel;
 let keyLevelThree;
 let keyLevelFour;
 let keyLevelFive;
 let keyLevelSix;
+let keyLevelSeven;
 let keyDarknessToggle;
 let platforms;
 let spikes;
@@ -85,6 +98,7 @@ let flyingEnemies;
 let blocks;
 let finishes;
 let crackedPlatforms;
+let lightroots;
 let hudText;
 let dashText;
 let punchHitbox;
@@ -95,6 +109,8 @@ let levelThreeSkipText;
 let levelFourSkipText;
 let levelFiveSkipText;
 let levelSixSkipText;
+let levelSevenSkipText;
+let prevLevelSkipText;
 let updraftVisuals;
 let updraftZones = [];
 let darknessOverlay;
@@ -136,6 +152,11 @@ let hasAttackConnected = false;
 let isHitstopping = false;
 let isGameComplete = false;
 let isDarknessEnabled = true;
+let activatedLightroots = 0;
+let backgroundMusic;
+let hasBackgroundMusicStarted = false;
+let currentBackgroundMusicSrc = '';
+let backgroundMusicFadeAnimationId = 0;
 
 function preload() {
   createTextures(this);
@@ -156,6 +177,7 @@ function create() {
   flyingEnemies = this.physics.add.group({ collideWorldBounds: true, allowGravity: false });
   finishes = this.physics.add.staticGroup();
   crackedPlatforms = this.physics.add.staticGroup();
+  lightroots = this.physics.add.staticGroup();
   updraftVisuals = this.add.group();
 
   player = this.physics.add.sprite(respawnPoint.x, respawnPoint.y, 'player_idle');
@@ -208,6 +230,9 @@ function create() {
     enemy.disableBody(true, true);
     handleAttackConnect(this);
   });
+  this.physics.add.overlap(player, lightroots, (_, lightroot) => {
+    activateLightroot(this, lightroot);
+  });
   this.physics.add.overlap(player, finishes, () => reachFinish(this));
 
   deathZone = this.add.zone(WORLD_WIDTH / 2, WORLD_HEIGHT - 10, WORLD_WIDTH, 40);
@@ -220,11 +245,13 @@ function create() {
   keyDash = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SHIFT);
   keyPunch = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.F);
   keyFirework = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
-  keyNextLevel = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.N);
-  keyLevelThree = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
-  keyLevelFour = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.B);
+  keyNextLevel = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.Z);
+  keyPrevLevel = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.M);
+  keyLevelThree = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.X);
+  keyLevelFour = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.C);
   keyLevelFive = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.V);
-  keyLevelSix = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.C);
+  keyLevelSix = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.B);
+  keyLevelSeven = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.N);
   keyDarknessToggle = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.K);
 
   this.cameras.main.startFollow(player, true, 0.1, 0.1);
@@ -241,7 +268,7 @@ function create() {
     color: '#1c1b19',
   }).setScrollFactor(0).setDepth(70);
 
-  levelSkipText = this.add.text(this.scale.width - 250, 20, 'Skip to Level 2 (N)', {
+  levelSkipText = this.add.text(this.scale.width - 250, 20, 'Skip to Level 2 (Z)', {
     fontFamily: 'Patrick Hand',
     fontSize: '20px',
     color: '#1c1b19',
@@ -257,7 +284,7 @@ function create() {
     }
   });
 
-  levelThreeSkipText = this.add.text(this.scale.width - 250, 50, 'Skip to Level 3 (M)', {
+  levelThreeSkipText = this.add.text(this.scale.width - 250, 50, 'Skip to Level 3 (X)', {
     fontFamily: 'Patrick Hand',
     fontSize: '20px',
     color: '#1c1b19',
@@ -273,7 +300,7 @@ function create() {
     }
   });
 
-  levelFourSkipText = this.add.text(this.scale.width - 250, 80, 'Skip to Level 4 (B)', {
+  levelFourSkipText = this.add.text(this.scale.width - 250, 80, 'Skip to Level 4 (C)', {
     fontFamily: 'Patrick Hand',
     fontSize: '20px',
     color: '#1c1b19',
@@ -289,7 +316,7 @@ function create() {
     }
   });
 
-  levelFiveSkipText = this.add.text(this.scale.width - 250, 110, 'Skip to Level 5 (V)', {
+  levelFiveSkipText = this.add.text(this.scale.width - 250, 110, 'Skip to Boss (V)', {
     fontFamily: 'Patrick Hand',
     fontSize: '20px',
     color: '#1c1b19',
@@ -305,7 +332,7 @@ function create() {
     }
   });
 
-  levelSixSkipText = this.add.text(this.scale.width - 250, 140, 'Skip to Level 6 (C)', {
+  levelSixSkipText = this.add.text(this.scale.width - 250, 140, 'Skip to Level 6 (B)', {
     fontFamily: 'Patrick Hand',
     fontSize: '20px',
     color: '#1c1b19',
@@ -318,6 +345,38 @@ function create() {
   levelSixSkipText.on('pointerdown', () => {
     if (currentLevel < 6 && !isLevelTransitioning) {
       loadLevel(this, 6, true);
+    }
+  });
+
+  levelSevenSkipText = this.add.text(this.scale.width - 250, 170, 'Skip to Level 7 (N)', {
+    fontFamily: 'Patrick Hand',
+    fontSize: '20px',
+    color: '#1c1b19',
+    backgroundColor: '#f6f2e8',
+    padding: { x: 10, y: 4 },
+  })
+    .setScrollFactor(0)
+    .setDepth(20)
+    .setInteractive({ useHandCursor: true });
+  levelSevenSkipText.on('pointerdown', () => {
+    if (currentLevel < 7 && !isLevelTransitioning) {
+      loadLevel(this, 7, true);
+    }
+  });
+
+  prevLevelSkipText = this.add.text(this.scale.width - 250, 200, 'Back one level (M)', {
+    fontFamily: 'Patrick Hand',
+    fontSize: '20px',
+    color: '#1c1b19',
+    backgroundColor: '#f6f2e8',
+    padding: { x: 10, y: 4 },
+  })
+    .setScrollFactor(0)
+    .setDepth(20)
+    .setInteractive({ useHandCursor: true });
+  prevLevelSkipText.on('pointerdown', () => {
+    if (currentLevel > 1 && !isLevelTransitioning) {
+      loadLevel(this, currentLevel - 1, true);
     }
   });
 
@@ -347,6 +406,12 @@ function create() {
     if (levelSixSkipText) {
       levelSixSkipText.setX(gameSize.width - 250);
     }
+    if (levelSevenSkipText) {
+      levelSevenSkipText.setX(gameSize.width - 250);
+    }
+    if (prevLevelSkipText) {
+      prevLevelSkipText.setX(gameSize.width - 250);
+    }
     if (darknessOverlay) {
       darknessOverlay.resize(gameSize.width, gameSize.height);
     }
@@ -366,6 +431,182 @@ function create() {
 
   loadLevel(this, 1, true);
   updateHud();
+  initBackgroundMusic(this);
+}
+
+function initBackgroundMusic(scene) {
+  if (backgroundMusic) return;
+
+  backgroundMusic = new Audio();
+  backgroundMusic.loop = false;
+  backgroundMusic.preload = 'auto';
+  backgroundMusic.volume = BACKGROUND_MUSIC_VOLUME;
+  backgroundMusic.setAttribute('playsinline', '');
+  backgroundMusic.addEventListener('ended', () => {
+    if (!hasBackgroundMusicStarted || !backgroundMusic) return;
+    seekBackgroundMusicToTrackStart(currentBackgroundMusicSrc);
+    const loopPlayPromise = backgroundMusic.play();
+    if (loopPlayPromise && typeof loopPlayPromise.catch === 'function') {
+      loopPlayPromise.catch(() => {
+        // Will retry on next user interaction.
+      });
+    }
+  });
+  syncBackgroundMusicForLevel(currentLevel);
+
+  const tryStartMusic = () => {
+    if (!backgroundMusic || hasBackgroundMusicStarted) return;
+    if (scene && scene.sound && scene.sound.context && scene.sound.context.state === 'suspended') {
+      const resumePromise = scene.sound.context.resume();
+      if (resumePromise && typeof resumePromise.catch === 'function') {
+        resumePromise.catch(() => {
+          // Some browsers may still require a different user gesture.
+        });
+      }
+    }
+    const shouldFadeIn = shouldFadeInBackgroundMusic(currentBackgroundMusicSrc);
+    seekBackgroundMusicToTrackStart(currentBackgroundMusicSrc);
+    backgroundMusic.volume = shouldFadeIn ? 0 : BACKGROUND_MUSIC_VOLUME;
+    const playPromise = backgroundMusic.play();
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(() => {
+        hasBackgroundMusicStarted = true;
+        if (shouldFadeIn) {
+          startBackgroundMusicFadeIn(BOSS_MUSIC_FADE_IN_MS);
+        }
+        removeMusicStartListeners();
+      }).catch(() => {
+        // Browser blocked autoplay; wait for user interaction listeners.
+      });
+      return;
+    }
+
+    hasBackgroundMusicStarted = true;
+    if (shouldFadeIn) {
+      startBackgroundMusicFadeIn(BOSS_MUSIC_FADE_IN_MS);
+    }
+    removeMusicStartListeners();
+  };
+
+  const removeMusicStartListeners = () => {
+    window.removeEventListener('pointerdown', tryStartMusic);
+    window.removeEventListener('keydown', tryStartMusic);
+    window.removeEventListener('click', tryStartMusic);
+    window.removeEventListener('touchstart', tryStartMusic);
+    window.removeEventListener('mousedown', tryStartMusic);
+  };
+
+  window.addEventListener('pointerdown', tryStartMusic);
+  window.addEventListener('keydown', tryStartMusic);
+  window.addEventListener('click', tryStartMusic);
+  window.addEventListener('touchstart', tryStartMusic);
+  window.addEventListener('mousedown', tryStartMusic);
+  tryStartMusic();
+}
+
+function getBackgroundMusicSrcForLevel(levelNumber) {
+  return levelNumber >= 5 ? BACKGROUND_MUSIC_SRC_BOSS_AND_CAVE : BACKGROUND_MUSIC_SRC_DEFAULT;
+}
+
+function getBackgroundMusicStartSeconds(trackSrc) {
+  return trackSrc === BACKGROUND_MUSIC_SRC_BOSS_AND_CAVE ? BOSS_MUSIC_START_SECONDS : 0;
+}
+
+function shouldFadeInBackgroundMusic(trackSrc) {
+  return trackSrc === BACKGROUND_MUSIC_SRC_BOSS_AND_CAVE;
+}
+
+function stopBackgroundMusicFade() {
+  if (!backgroundMusicFadeAnimationId) return;
+  cancelAnimationFrame(backgroundMusicFadeAnimationId);
+  backgroundMusicFadeAnimationId = 0;
+}
+
+function startBackgroundMusicFadeIn(durationMs) {
+  if (!backgroundMusic) return;
+  stopBackgroundMusicFade();
+  if (!durationMs || durationMs <= 0) {
+    backgroundMusic.volume = BACKGROUND_MUSIC_VOLUME;
+    return;
+  }
+
+  const startTime = performance.now();
+  backgroundMusic.volume = 0;
+  const tick = (now) => {
+    if (!backgroundMusic) {
+      backgroundMusicFadeAnimationId = 0;
+      return;
+    }
+    const progress = Math.min(1, (now - startTime) / durationMs);
+    backgroundMusic.volume = BACKGROUND_MUSIC_VOLUME * progress;
+    if (progress >= 1) {
+      backgroundMusicFadeAnimationId = 0;
+      return;
+    }
+    backgroundMusicFadeAnimationId = requestAnimationFrame(tick);
+  };
+  backgroundMusicFadeAnimationId = requestAnimationFrame(tick);
+}
+
+function seekBackgroundMusicToTrackStart(trackSrc) {
+  if (!backgroundMusic) return;
+  const desiredStart = getBackgroundMusicStartSeconds(trackSrc);
+  const applySeek = () => {
+    if (!backgroundMusic) return;
+    const duration = backgroundMusic.duration;
+    const maxStart = Number.isFinite(duration) && duration > 0
+      ? Math.max(0, duration - 0.05)
+      : desiredStart;
+    const target = Math.min(desiredStart, maxStart);
+    if (Math.abs(backgroundMusic.currentTime - target) < 0.04) return;
+    try {
+      backgroundMusic.currentTime = target;
+    } catch {
+      // Some browsers may reject seeks before enough media is buffered.
+    }
+  };
+
+  applySeek();
+  if (backgroundMusic.readyState < 1) {
+    backgroundMusic.addEventListener('loadedmetadata', applySeek, { once: true });
+  }
+}
+
+function syncBackgroundMusicForLevel(levelNumber) {
+  const nextSrc = getBackgroundMusicSrcForLevel(levelNumber);
+  const sameTrackSelected = currentBackgroundMusicSrc === nextSrc;
+  currentBackgroundMusicSrc = nextSrc;
+
+  if (!backgroundMusic) return;
+  const hasAssignedSource = Boolean(backgroundMusic.getAttribute('src'));
+  if (sameTrackSelected && hasAssignedSource) return;
+
+  stopBackgroundMusicFade();
+  backgroundMusic.src = buildAssetUrl(nextSrc);
+  backgroundMusic.load();
+  seekBackgroundMusicToTrackStart(nextSrc);
+
+  if (!hasBackgroundMusicStarted) return;
+  const shouldFadeIn = shouldFadeInBackgroundMusic(nextSrc);
+  backgroundMusic.volume = shouldFadeIn ? 0 : BACKGROUND_MUSIC_VOLUME;
+  const playPromise = backgroundMusic.play();
+  if (playPromise && typeof playPromise.catch === 'function') {
+    playPromise.then(() => {
+      if (shouldFadeIn) {
+        startBackgroundMusicFadeIn(BOSS_MUSIC_FADE_IN_MS);
+      }
+    }).catch(() => {
+      // If playback fails unexpectedly, next user interaction will retry.
+    });
+  } else if (shouldFadeIn) {
+    startBackgroundMusicFadeIn(BOSS_MUSIC_FADE_IN_MS);
+  }
+}
+
+function buildAssetUrl(path) {
+  if (!path) return '';
+  const parts = path.split('/').map((part) => encodeURIComponent(part));
+  return parts.join('/');
 }
 
 function update(time) {
@@ -389,6 +630,9 @@ function update(time) {
   if (Phaser.Input.Keyboard.JustDown(keyNextLevel) && currentLevel === 1 && !isLevelTransitioning) {
     loadLevel(scene, 2, true);
   }
+  if (Phaser.Input.Keyboard.JustDown(keyPrevLevel) && currentLevel > 1 && !isLevelTransitioning) {
+    loadLevel(scene, currentLevel - 1, true);
+  }
   if (Phaser.Input.Keyboard.JustDown(keyLevelThree) && currentLevel < 3 && !isLevelTransitioning) {
     loadLevel(scene, 3, true);
   }
@@ -400,6 +644,9 @@ function update(time) {
   }
   if (Phaser.Input.Keyboard.JustDown(keyLevelSix) && currentLevel < 6 && !isLevelTransitioning) {
     loadLevel(scene, 6, true);
+  }
+  if (Phaser.Input.Keyboard.JustDown(keyLevelSeven) && currentLevel < 7 && !isLevelTransitioning) {
+    loadLevel(scene, 7, true);
   }
   if (Phaser.Input.Keyboard.JustDown(keyDarknessToggle)) {
     isDarknessEnabled = !isDarknessEnabled;
@@ -683,6 +930,26 @@ function createTextures(scene) {
   updraftGfx.generateTexture('updraft', 58, 160);
   updraftGfx.destroy();
 
+  const lightrootGfx = scene.add.graphics();
+  lightrootGfx.fillStyle(0xeadfbe, 0.95);
+  lightrootGfx.fillEllipse(30, 52, 20, 42);
+  lightrootGfx.fillStyle(0xeadfbe, 0.92);
+  lightrootGfx.fillEllipse(24, 58, 16, 30);
+  lightrootGfx.fillEllipse(36, 58, 16, 30);
+  lightrootGfx.fillStyle(0x73d4a5, 0.92);
+  lightrootGfx.fillCircle(30, 18, 12);
+  lightrootGfx.fillCircle(18, 26, 8);
+  lightrootGfx.fillCircle(42, 26, 8);
+  lightrootGfx.lineStyle(3, 0x1c1b19, 1);
+  drawWobblySegment(lightrootGfx, 30, 72, 30, 26, 5, 0.9, false);
+  drawWobblySegment(lightrootGfx, 30, 46, 22, 58, 4, 0.8, false);
+  drawWobblySegment(lightrootGfx, 30, 50, 38, 60, 4, 0.8, false);
+  drawWobblyCircle(lightrootGfx, 30, 22, 15, 14, 0.8);
+  drawWobblyCircle(lightrootGfx, 18, 30, 9, 10, 0.7);
+  drawWobblyCircle(lightrootGfx, 42, 30, 9, 10, 0.7);
+  lightrootGfx.generateTexture('lightroot', 60, 76);
+  lightrootGfx.destroy();
+
   const spotlightGfx = scene.add.graphics();
   const spotlightSteps = 42;
   const spotlightCenter = 180;
@@ -957,6 +1224,60 @@ function buildLevelSix(scene) {
   logPlatformTracker('L6');
 }
 
+function buildLevelSeven(scene) {
+  addPlatform(scene, 0, GROUND_Y, 460);
+  addPlatform(scene, 560, GROUND_Y - 120, 280);
+  addPlatform(scene, 960, GROUND_Y - 230, 260);
+  addPlatform(scene, 1320, GROUND_Y - 90, 300);
+  addPlatform(scene, 1730, GROUND_Y - 220, 300);
+  addPlatform(scene, 2140, GROUND_Y - 340, 300);
+  addPlatform(scene, 2570, GROUND_Y - 180, 320);
+  addPlatform(scene, 3010, GROUND_Y - 300, 300);
+  addPlatform(scene, 3440, GROUND_Y - 150, 320);
+  addPlatform(scene, 3880, GROUND_Y - 290, 320);
+  addPlatform(scene, 4300, GROUND_Y - 140, 320);
+  addPlatform(scene, 4680, GROUND_Y, 520);
+
+  addCrackedPlatform(scene, 430, GROUND_Y - 34, 220);
+  addCrackedPlatform(scene, 1460, GROUND_Y - 124, 220);
+  addCrackedPlatform(scene, 3180, GROUND_Y - 334, 220);
+
+  addSpikes(scene, 420, GROUND_Y + PLATFORM_HALF_HEIGHT - 10, 2);
+  addFloatingSpikes(scene, 1230, GROUND_Y - 90, 2);
+  addFloatingSpikes(scene, 2010, GROUND_Y - 220, 3);
+  addFloatingSpikes(scene, 3290, GROUND_Y - 150, 2);
+  addSpikes(scene, 4720, GROUND_Y + PLATFORM_HALF_HEIGHT - 8, 3);
+  addTopSpikes(scene, 3880, GROUND_Y - 290, 2);
+
+  addBlock(scene, 700, GROUND_Y - 130, 1.0);
+  addBlock(scene, 1840, GROUND_Y - 230, 1.0);
+  addBlock(scene, 2660, GROUND_Y - 190, 1.0);
+  addBlock(scene, 3500, GROUND_Y - 160, 1.0);
+  addBlock(scene, 4370, GROUND_Y - 150, 1.0);
+
+  addEnemy(scene, 650, GROUND_Y - 250, 560, 840);
+  addEnemy(scene, 1400, GROUND_Y - 210, 1320, 1620, 'legacy');
+  addEnemy(scene, 2230, GROUND_Y - 460, 2140, 2430);
+  addEnemy(scene, 3550, GROUND_Y - 270, 3440, 3760);
+  addEnemy(scene, 4760, GROUND_Y - 140, 4680, 5100, 'legacy');
+
+  addFlyingEnemy(scene, 1100, GROUND_Y - 420, 900, 1440);
+  addFlyingEnemy(scene, 2860, GROUND_Y - 440, 2500, 3200);
+  addFlyingEnemy(scene, 4130, GROUND_Y - 430, 3820, 4460);
+
+  addUpdraftZone(scene, 2470, GROUND_Y - 330, 72, 210);
+  addUpdraftZone(scene, 3710, GROUND_Y - 380, 72, 240);
+
+  addLightroot(scene, 280, GROUND_Y - 14);
+  addLightroot(scene, 1450, GROUND_Y - 108);
+  addLightroot(scene, 2240, GROUND_Y - 354);
+  addLightroot(scene, 3140, GROUND_Y - 318);
+  addLightroot(scene, 4060, GROUND_Y - 304);
+
+  addFinish(scene, WORLD_WIDTH - 220, GROUND_Y - 120);
+  logPlatformTracker('L7');
+}
+
 function addPlatform(scene, x, y, width) {
   const platform = platforms.create(x, y, 'platform');
   platform.setOrigin(0, 0.5);
@@ -1049,6 +1370,14 @@ function addFinish(scene, x, y) {
   finish.refreshBody();
 }
 
+function addLightroot(scene, x, y) {
+  const lightroot = lightroots.create(x, y, 'lightroot');
+  lightroot.setOrigin(0.5, 1);
+  lightroot.setAlpha(0.82);
+  lightroot.setData('activated', false);
+  lightroot.refreshBody();
+}
+
 function handleCrackedPlatformContact(playerSprite, platform) {
   if (!platform || !platform.active) return;
   if (platform.getData('state') !== 'idle') return;
@@ -1100,6 +1429,7 @@ function addUpdraftZone(scene, x, y, width, height) {
 
 function loadLevel(scene, levelNumber, resetPlayer = false) {
   currentLevel = levelNumber;
+  syncBackgroundMusicForLevel(levelNumber);
   isLevelTransitioning = false;
   isInvulnerable = false;
   isGameComplete = false;
@@ -1113,11 +1443,13 @@ function loadLevel(scene, levelNumber, resetPlayer = false) {
   flyingEnemies.clear(true, true);
   finishes.clear(true, true);
   crackedPlatforms.clear(true, true);
+  lightroots.clear(true, true);
   if (updraftVisuals) {
     updraftVisuals.clear(true, true);
   }
   clearBossActors(scene);
   updraftZones = [];
+  activatedLightroots = 0;
 
   if (levelBannerText) {
     levelBannerText.destroy();
@@ -1143,9 +1475,12 @@ function loadLevel(scene, levelNumber, resetPlayer = false) {
       respawnPoint = { x: bossArena.x + 220, y: GROUND_Y - 120 };
     }
     setupBossEncounter(scene);
-  } else {
+  } else if (levelNumber === 6) {
     respawnPoint = { x: 120, y: GROUND_Y - 120 };
     buildLevelSix(scene);
+  } else {
+    respawnPoint = { x: 120, y: GROUND_Y - 120 };
+    buildLevelSeven(scene);
   }
 
   if (currentLevel === 5 && bossArena) {
@@ -1475,18 +1810,35 @@ function handlePlayerHit(scene) {
   });
 }
 
+function activateLightroot(scene, lightroot) {
+  if (!lightroot || !lightroot.active) return;
+  if (lightroot.getData('activated')) return;
+  lightroot.setData('activated', true);
+  lightroot.setAlpha(1);
+  lightroot.setScale(1.08);
+  lightroot.clearTint();
+  lightroot.body.enable = false;
+  activatedLightroots = Math.min(LEVEL_SEVEN_LIGHTROOTS, activatedLightroots + 1);
+  spawnFireworks(scene);
+}
+
+function getLevelDisplayName(levelNumber) {
+  if (levelNumber === 5) return 'Boss';
+  return `Level ${levelNumber}`;
+}
+
 function reachFinish(scene) {
   if (isLevelTransitioning) return;
 
   spawnFireworks(scene);
-  if (currentLevel < 6) {
+  if (currentLevel < 7) {
     const nextLevel = currentLevel + 1;
     isLevelTransitioning = true;
     if (levelBannerText) levelBannerText.destroy();
     levelBannerText = scene.add.text(
       scene.cameras.main.scrollX + scene.cameras.main.width / 2 - 140,
       scene.cameras.main.scrollY + 120,
-      `Level ${nextLevel}`,
+      getLevelDisplayName(nextLevel),
       {
         fontFamily: 'Patrick Hand',
         fontSize: '42px',
@@ -1505,7 +1857,7 @@ function reachFinish(scene) {
   endAttack();
   scene.physics.pause();
   if (levelBannerText) levelBannerText.destroy();
-  levelBannerText = scene.add.text(player.x - 160, 120, 'You beat Level 6!', {
+  levelBannerText = scene.add.text(player.x - 160, 120, 'You beat Level 7!', {
     fontFamily: 'Patrick Hand',
     fontSize: '42px',
     color: '#1c1b19',
@@ -1515,11 +1867,11 @@ function reachFinish(scene) {
 }
 
 function updateHud() {
-  const hudColor = currentLevel === 6 ? '#ffffff' : '#1c1b19';
+  const hudColor = currentLevel >= DARK_LEVEL_MIN ? '#ffffff' : '#1c1b19';
   hudText.setColor(hudColor);
   dashText.setColor(hudColor);
   const armorText = currentLevel === 5 ? `  Armor: ${playerArmor}/${BOSS_PLAYER_ARMOR_MAX}` : '';
-  hudText.setText(`Level ${currentLevel}  Move: Arrows/WASD  Jump: Space  Dash: Shift  Punch: F  Dark Toggle: K${armorText}`);
+  hudText.setText(`${getLevelDisplayName(currentLevel)}  Move: Arrows/WASD  Jump: Space  Dash: Shift  Punch: F  Dark Toggle: K${armorText}`);
   if (levelSkipText) {
     levelSkipText.setVisible(currentLevel === 1);
   }
@@ -1535,14 +1887,21 @@ function updateHud() {
   if (levelSixSkipText) {
     levelSixSkipText.setVisible(currentLevel < 6);
   }
+  if (levelSevenSkipText) {
+    levelSevenSkipText.setVisible(currentLevel < 7);
+  }
+  if (prevLevelSkipText) {
+    prevLevelSkipText.setVisible(currentLevel > 1);
+  }
 }
 
 function updateDashUI(time) {
   const remaining = Math.max(0, dashReadyAt - time);
+  const lightrootText = currentLevel === 7 ? `  Lightroots: ${activatedLightroots}/${LEVEL_SEVEN_LIGHTROOTS}` : '';
   if (remaining === 0) {
-    dashText.setText('Dash: Ready');
+    dashText.setText(`Dash: Ready${lightrootText}`);
   } else {
-    dashText.setText(`Dash: ${Math.ceil(remaining / 100) / 10}s`);
+    dashText.setText(`Dash: ${Math.ceil(remaining / 100) / 10}s${lightrootText}`);
   }
 }
 
@@ -1567,7 +1926,7 @@ function updatePaperBackground(scrollX, scrollY) {
 
 function updateDarknessOverlay(scene) {
   if (!darknessOverlay || !spotlightBrush || !player) return;
-  const darkLevelActive = isDarknessEnabled && currentLevel === 6 && !isGameComplete;
+  const darkLevelActive = isDarknessEnabled && currentLevel >= DARK_LEVEL_MIN && !isGameComplete;
   darknessOverlay.setVisible(darkLevelActive);
   if (!darkLevelActive) return;
 
@@ -1579,6 +1938,17 @@ function updateDarknessOverlay(scene) {
   darknessOverlay.fill(0x000000, DARKNESS_ALPHA);
   spotlightBrush.setScale(SPOTLIGHT_SCALE);
   darknessOverlay.erase(spotlightBrush, playerScreenX, playerScreenY + 4);
+
+  if (currentLevel === 7 && lightroots) {
+    spotlightBrush.setScale(LIGHTROOT_AURA_SCALE);
+    lightroots.children.iterate((lightroot) => {
+      if (!lightroot || !lightroot.active) return;
+      if (!lightroot.getData('activated')) return;
+      const rootScreenX = lightroot.x - cam.scrollX;
+      const rootScreenY = lightroot.y - cam.scrollY - 20;
+      darknessOverlay.erase(spotlightBrush, rootScreenX, rootScreenY);
+    });
+  }
 }
 
 function setupBossEncounter(scene) {
